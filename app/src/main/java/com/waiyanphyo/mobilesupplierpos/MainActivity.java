@@ -309,9 +309,10 @@ public class MainActivity extends Activity {
                 try{d.execSQL("ALTER TABLE entries ADD COLUMN invoice_id INTEGER");}catch(Exception ignored){}
                 d.execSQL("CREATE TABLE IF NOT EXISTS bills(id INTEGER PRIMARY KEY AUTOINCREMENT,sid INTEGER,invoice TEXT,date TEXT,total REAL,paid REAL DEFAULT 0,note TEXT)");
                 d.execSQL("CREATE TABLE IF NOT EXISTS allocations(id INTEGER PRIMARY KEY AUTOINCREMENT,payment_entry_id INTEGER,bill_id INTEGER,amount REAL)");
-                Cursor c=d.rawQuery("SELECT id,sid,amount,date,note FROM entries WHERE kind='PURCHASE' AND id NOT IN (SELECT invoice_id FROM bills WHERE invoice_id IS NOT NULL)",null);
+                Cursor c=d.rawQuery("SELECT id,sid,amount,date,note FROM entries WHERE kind='PURCHASE' AND (invoice_id IS NULL OR invoice_id=0)",null);
                 while(c.moveToNext()){
-                    ContentValues v=new ContentValues();v.put("sid",c.getLong(1));v.put("invoice","OLD-"+c.getLong(0));v.put("date",c.getString(3));v.put("total",c.getDouble(2));v.put("paid",0);v.put("note",c.getString(4));d.insert("bills",null,v);
+                    long entryId=c.getLong(0); ContentValues v=new ContentValues();v.put("sid",c.getLong(1));v.put("invoice","OLD-"+entryId);v.put("date",c.getString(3));v.put("total",c.getDouble(2));v.put("paid",0);v.put("note",c.getString(4));long billId=d.insert("bills",null,v);
+                    ContentValues link=new ContentValues();link.put("invoice_id",billId);d.update("entries",link,"id=?",new String[]{""+entryId});
                 } c.close();
             }
         }
