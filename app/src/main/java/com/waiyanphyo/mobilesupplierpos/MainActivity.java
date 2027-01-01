@@ -349,7 +349,8 @@ public class MainActivity extends Activity {
                 boolean updated=check.moveToFirst()&&check.getInt(0)==1;check.close();
                 if(!updated) throw new IllegalStateException("Supplier လက်ကျန်ငွေ မလုံလောက်ပါ။");
                 d.setTransactionSuccessful();
-            }finally{d.endTransaction();}
+            }catch(Exception ex){toast(ex.getMessage()==null?"ငွေရှင်းမှု မအောင်မြင်ပါ":ex.getMessage());}
+            finally{d.endTransaction();}
         }
         void payManual(long sid,double amount,String method,String note,ArrayList<Long> ids,double[] parts){
             SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
@@ -374,7 +375,8 @@ public class MainActivity extends Activity {
                 for(int i=0;i<ids.size();i++)if(parts[i]>0.009)addAllocation(d,eid,ids.get(i),parts[i]);
                 d.execSQL("UPDATE suppliers SET balance=balance-? WHERE id=? AND balance>=?",new Object[]{amount,sid,amount});
                 d.setTransactionSuccessful();
-            }finally{d.endTransaction();}
+            }catch(Exception ex){toast(ex.getMessage()==null?"ငွေရှင်းမှု မအောင်မြင်ပါ":ex.getMessage());}
+            finally{d.endTransaction();}
         }
         void addAllocation(SQLiteDatabase d,long eid,long bid,double part){
             ContentValues a=new ContentValues();a.put("payment_entry_id",eid);a.put("bill_id",bid);a.put("amount",part);d.insert("allocations",null,a);
