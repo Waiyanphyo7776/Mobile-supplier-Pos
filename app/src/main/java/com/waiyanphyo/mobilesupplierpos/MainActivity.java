@@ -341,17 +341,38 @@ public class MainActivity extends Activity {
                 while(c.moveToNext()&&left>0.009){
                     long bid=c.getLong(0);double due=c.getDouble(1)-c.getDouble(2);double part=Math.min(left,due);
                     addAllocation(d,eid,bid,part);left-=part;
-                }c.close();
-                d.execSQL("UPDATE suppliers SET balance=balance-? WHERE id=?",new Object[]{amount,sid});
+                }
+                c.close();
+                if(left>0.01) throw new IllegalStateException("Invoice လက်ကျန်စာရင်းနှင့် Supplier balance မကိုက်ညီပါ။");
+                d.execSQL("UPDATE suppliers SET balance=balance-? WHERE id=? AND balance>=?",new Object[]{amount,sid,amount});
+                Cursor check=d.rawQuery("SELECT changes()",null);
+                boolean updated=check.moveToFirst()&&check.getInt(0)==1;check.close();
+                if(!updated) throw new IllegalStateException("Supplier လက်ကျန်ငွေ မလုံလောက်ပါ။");
                 d.setTransactionSuccessful();
             }finally{d.endTransaction();}
         }
         void payManual(long sid,double amount,String method,String note,ArrayList<Long> ids,double[] parts){
             SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
             try{
+                if(ids.size()!=parts.length) throw new IllegalArgumentException("Allocation data မကိုက်ညီပါ။");
+                double allocated=0;
+                for(int i=0;i<ids.size();i++){
+                    if(parts[i]<0) throw new IllegalArgumentException("အနုတ်ငွေ မထည့်ရပါ။");
+                    if(parts[i]>0.009){
+                        Cursor bill=d.rawQuery("SELECT total-paid FROM bills WHERE id=? AND sid=?",new String[]{""+ids.get(i),""+sid});
+                        if(!bill.moveToFirst()){bill.close();throw new IllegalArgumentException("Invoice သည် ဤ Supplier ၏စာရင်းမဟုတ်ပါ။");}
+                        double due=bill.getDouble(0);bill.close();
+                        if(parts[i]>due+0.001) throw new IllegalArgumentException("Invoice ကျန်ငွေထက် ပိုခွဲဝေ၍မရပါ။");
+                    }
+                    allocated+=parts[i];
+                }
+                if(Math.abs(allocated-amount)>0.01) throw new IllegalArgumentException("ခွဲဝေငွေစုစုပေါင်း မကိုက်ညီပါ။");
+                Cursor bal=d.rawQuery("SELECT balance FROM suppliers WHERE id=?",new String[]{""+sid});
+                boolean enough=bal.moveToFirst()&&bal.getDouble(0)+0.001>=amount;bal.close();
+                if(!enough) throw new IllegalArgumentException("Supplier လက်ကျန်ငွေ မလုံလောက်ပါ။");
                 ContentValues e=new ContentValues();e.put("sid",sid);e.put("kind","PAYMENT");e.put("amount",amount);e.put("date",today());e.put("note",note);e.put("method",method);long eid=d.insert("entries",null,e);
                 for(int i=0;i<ids.size();i++)if(parts[i]>0.009)addAllocation(d,eid,ids.get(i),parts[i]);
-                d.execSQL("UPDATE suppliers SET balance=balance-? WHERE id=?",new Object[]{amount,sid});
+                d.execSQL("UPDATE suppliers SET balance=balance-? WHERE id=? AND balance>=?",new Object[]{amount,sid,amount});
                 d.setTransactionSuccessful();
             }finally{d.endTransaction();}
         }
