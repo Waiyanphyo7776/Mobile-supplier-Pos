@@ -1,16 +1,366 @@
 package com.waiyanphyo.mobilesupplierpos;
-import android.app.*;import android.os.*;import android.database.*;import android.database.sqlite.*;import android.content.*;import android.graphics.Typeface;import android.view.*;import android.widget.*;import java.text.*;import java.util.*;
+
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.database.*;
+import android.database.sqlite.*;
+import android.graphics.Typeface;
+import android.view.*;
+import android.view.inputmethod.InputMethodManager;
+import android.content.Context;
+import android.widget.*;
+import java.text.*;
+import java.util.*;
+
 public class MainActivity extends Activity {
- DB db; LinearLayout root,body; EditText name,phone,amount,note; long chosen=-1;
- public void onCreate(Bundle b){super.onCreate(b);db=new DB(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(22,22,22,22);root.setBackgroundColor(0xfffafafa);ScrollView sc=new ScrollView(this);sc.addView(root);setContentView(sc);showHome();}
- TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xff202124);t.setPadding(4,10,4,10);return t;}
- EditText field(String hint){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);root.addView(e);return e;}
- Button btn(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());root.addView(b);return b;}
- void reset(String title){root.removeAllViews();TextView h=text(title,24);h.setTypeface(null,Typeface.BOLD);root.addView(h);}
- void showHome(){reset("Mobile Supplier POS");double total=db.total();root.addView(text("စုစုပေါင်း ပေးရန်ကျန်ငွေ: "+String.format("%,.0f",total)+" Ks",19));btn("Supplier စာရင်း",()->showSuppliers());btn("အဝယ် / ငွေရှင်း",()->showEntry());btn("မှတ်တမ်း",()->showHistory());}
- void showSuppliers(){reset("Supplier စာရင်း");name=field("Supplier အမည်");phone=field("ဖုန်း");btn("Supplier ထည့်ရန်",()->{if(name.getText().length()>0){db.add(name.getText().toString(),phone.getText().toString());showSuppliers();}});Cursor c=db.getReadableDatabase().rawQuery("select id,name,phone,balance from suppliers order by name",null);while(c.moveToNext()){long id=c.getLong(0);String n=c.getString(1),p=c.getString(2);double bal=c.getDouble(3);btn(n+" | "+p+" | ကျန်ငွေ "+String.format("%,.0f",bal)+" Ks",()->{chosen=id;showEntry();});}c.close();btn("ပင်မစာမျက်နှာ",()->showHome());}
- void showEntry(){reset("Supplier အဝယ် / ငွေရှင်း");Cursor c=db.getReadableDatabase().rawQuery("select id,name,balance from suppliers order by name",null);while(c.moveToNext()){long id=c.getLong(0);btn(c.getString(1)+" (ကျန် "+String.format("%,.0f",c.getDouble(2))+" Ks)",()->{chosen=id;Toast.makeText(this,"ရွေးချယ်ပြီး",0).show();});}c.close();amount=field("ငွေပမာဏ (Ks)");note=field("မှတ်ချက် / Invoice No.");btn("အကြွေးဝယ် (+)",()->save("PURCHASE"));btn("ငွေရှင်း (-)",()->save("PAYMENT"));btn("ပင်မစာမျက်နှာ",()->showHome());}
- void save(String kind){try{double v=Double.parseDouble(amount.getText().toString());if(chosen<0||v<=0)throw new Exception();db.entry(chosen,kind,v,note.getText().toString());Toast.makeText(this,"သိမ်းပြီးပါပြီ",0).show();showHome();}catch(Exception e){Toast.makeText(this,"Supplier ရွေးပြီး မှန်ကန်သောငွေပမာဏထည့်ပါ",1).show();}}
- void showHistory(){reset("စာရင်းမှတ်တမ်း");Cursor c=db.getReadableDatabase().rawQuery("select s.name,e.kind,e.amount,e.date,e.note from entries e join suppliers s on s.id=e.sid order by e.id desc",null);while(c.moveToNext())root.addView(text(c.getString(0)+" | "+(c.getString(1).equals("PURCHASE")?"အဝယ်":"ငွေရှင်း")+" | "+String.format("%,.0f",c.getDouble(2))+" Ks | "+c.getString(3)+" | "+c.getString(4),15));c.close();btn("ပင်မစာမျက်နှာ",()->showHome());}
- class DB extends SQLiteOpenHelper{DB(Context c){super(c,"supplier_ledger.db",null,1);}public void onCreate(SQLiteDatabase d){d.execSQL("create table suppliers(id integer primary key autoincrement,name text,phone text,balance real default 0)");d.execSQL("create table entries(id integer primary key autoincrement,sid integer,kind text,amount real,date text,note text)");}public void onUpgrade(SQLiteDatabase d,int a,int b){}void add(String n,String p){ContentValues v=new ContentValues();v.put("name",n);v.put("phone",p);getWritableDatabase().insert("suppliers",null,v);}double total(){Cursor c=getReadableDatabase().rawQuery("select coalesce(sum(balance),0) from suppliers",null);c.moveToFirst();double x=c.getDouble(0);c.close();return x;}void entry(long id,String k,double a,String note){SQLiteDatabase d=getWritableDatabase();ContentValues v=new ContentValues();v.put("sid",id);v.put("kind",k);v.put("amount",a);v.put("date",new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date()));v.put("note",note);d.insert("entries",null,v);d.execSQL("update suppliers set balance=balance+? where id=?",new Object[]{k.equals("PURCHASE")?a:-a,id});}}
+    DB db;
+    LinearLayout root;
+    long chosen = -1;
+    String chosenName = "";
+
+    public void onCreate(Bundle b) {
+        super.onCreate(b);
+        db = new DB(this);
+        getWindow().setStatusBarColor(0xff123b63);
+        getWindow().setNavigationBarColor(0xff123b63);
+        showHome();
+    }
+
+    void screen(String title) {
+        ScrollView sc = new ScrollView(this);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(18, 14, 18, 22);
+        root.setBackgroundColor(0xfff4f6f9);
+        sc.addView(root);
+        setContentView(sc);
+        TextView h = label(title, 23, true);
+        h.setTextColor(0xffffffff);
+        h.setPadding(16, 18, 16, 18);
+        h.setBackgroundColor(0xff123b63);
+        root.addView(h);
+    }
+
+    TextView label(String s, int size, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(0xff182433);
+        t.setPadding(5, 9, 5, 9);
+        if (bold) t.setTypeface(null, Typeface.BOLD);
+        return t;
+    }
+
+    EditText field(String hint) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setTextSize(16);
+        e.setHint(hint);
+        e.setPadding(12, 8, 12, 8);
+        e.setBackgroundColor(0xffffffff);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(0, 5, 0, 5);
+        root.addView(e, p);
+        return e;
+    }
+
+    Button button(String s, Runnable action) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setTextSize(15);
+        b.setAllCaps(false);
+        b.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(0, 5, 0, 5);
+        root.addView(b, p);
+        return b;
+    }
+
+    void info(String s) { root.addView(label(s, 15, false)); }
+    String money(double n) { return String.format(Locale.US, "%,.0f Ks", n); }
+    String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()); }
+    String monthStart() { return new SimpleDateFormat("yyyy-MM", Locale.US).format(new Date()) + "-01"; }
+    String yearStart() { return new SimpleDateFormat("yyyy", Locale.US).format(new Date()) + "-01-01"; }
+
+    void showHome() {
+        screen("Mobile Supplier POS");
+        info("Supplier အကြွေး စုစုပေါင်း");
+        root.addView(label(money(db.totalBalance()), 25, true));
+        info("ယနေ့  " + today());
+        button("Supplier အသစ်ထည့်ရန်", () -> showSuppliers());
+        button("အကြွေးဝယ်စာရင်း ထည့်ရန်", () -> chooseSupplier("PURCHASE"));
+        button("Supplier ငွေရှင်းရန်", () -> chooseSupplier("PAYMENT"));
+        button("Supplier စာရင်းနှင့် လက်ကျန်", () -> showSuppliers());
+        button("Supplier တစ်ဦးချင်း Ledger", () -> chooseLedger());
+        button("လချုပ် / နှစ်ချုပ် Report", () -> showReports());
+        button("အရောင်းအဝယ် မှတ်တမ်းအားလုံး", () -> showHistory());
+        info("မှတ်ချက် - စာရင်းများကို ဖုန်းထဲတွင် Offline သိမ်းဆည်းထားပါသည်။");
+    }
+
+    void showSuppliers() {
+        screen("Supplier စာရင်း");
+        EditText n = field("Supplier အမည်");
+        EditText p = field("ဖုန်းနံပါတ်");
+        EditText a = field("လိပ်စာ (မဖြည့်လည်းရ)");
+        button("Supplier သိမ်းရန်", () -> {
+            String name = n.getText().toString().trim();
+            if (name.isEmpty()) { toast("Supplier အမည်ထည့်ပါ"); return; }
+            db.addSupplier(name, p.getText().toString().trim(), a.getText().toString().trim());
+            toast("Supplier သိမ်းပြီးပါပြီ");
+            showSuppliers();
+        });
+        info("ရှိပြီးသား Supplier များ");
+        Cursor c = db.suppliers();
+        while (c.moveToNext()) {
+            long id = c.getLong(0);
+            String name = c.getString(1), phone = c.getString(2);
+            double bal = c.getDouble(4);
+            button(name + " | " + phone + "\nကျန်ငွေ " + money(bal), () -> supplierMenu(id, name));
+        }
+        c.close();
+        button("ပင်မစာမျက်နှာ", () -> showHome());
+    }
+
+    void supplierMenu(long id, String name) {
+        chosen = id; chosenName = name;
+        screen(name);
+        info("လက်ကျန်အကြွေး: " + money(db.balance(id)));
+        button("အကြွေးဝယ်စာရင်းထည့်ရန်", () -> showPurchase(id, name));
+        button("ငွေရှင်းရန်", () -> showPayment(id, name));
+        button("Ledger ကြည့်ရန်", () -> showLedger(id, name));
+        button("Supplier ပြင်ဆင်ရန်", () -> editSupplier(id, name));
+        button("နောက်သို့", () -> showSuppliers());
+    }
+
+    void editSupplier(long id, String oldName) {
+        screen("Supplier ပြင်ဆင်ရန်");
+        EditText n = field("Supplier အမည်"); n.setText(oldName);
+        EditText p = field("ဖုန်းနံပါတ်");
+        EditText a = field("လိပ်စာ");
+        Cursor c = db.getReadableDatabase().rawQuery("select phone,address from suppliers where id=?", new String[]{""+id});
+        if (c.moveToFirst()) { p.setText(c.getString(0)); a.setText(c.getString(1)); } c.close();
+        button("ပြင်ဆင်ချက်သိမ်းရန်", () -> {
+            if (n.getText().toString().trim().isEmpty()) { toast("အမည်လိုအပ်သည်"); return; }
+            db.updateSupplier(id,n.getText().toString().trim(),p.getText().toString(),a.getText().toString());
+            supplierMenu(id,n.getText().toString().trim());
+        });
+        button("နောက်သို့", () -> supplierMenu(id,oldName));
+    }
+
+    void chooseSupplier(String kind) {
+        screen(kind.equals("PURCHASE") ? "အကြွေးဝယ်ရန် Supplier ရွေးပါ" : "ငွေရှင်းရန် Supplier ရွေးပါ");
+        Cursor c = db.suppliers();
+        while (c.moveToNext()) {
+            long id = c.getLong(0); String n = c.getString(1); double bal = c.getDouble(4);
+            button(n + " | ကျန် " + money(bal), () -> {
+                if (kind.equals("PURCHASE")) showPurchase(id,n); else showPayment(id,n);
+            });
+        }
+        c.close();
+        button("Supplier အသစ်ထည့်ရန်", () -> showSuppliers());
+        button("ပင်မစာမျက်နှာ", () -> showHome());
+    }
+
+    void showPurchase(long id, String name) {
+        screen("အကြွေးဝယ်စာရင်း");
+        info("Supplier: " + name);
+        EditText amt = field("အကြွေးဝယ် စုစုပေါင်း (Ks)");
+        EditText inv = field("Invoice / ဘောင်ချာ နံပါတ်");
+        EditText note = field("မှတ်ချက်");
+        button("အကြွေးဝယ် သိမ်းရန်", () -> {
+            double v = number(amt.getText().toString());
+            if (v <= 0) { toast("မှန်ကန်သော ငွေပမာဏထည့်ပါ"); return; }
+            db.purchase(id,v,inv.getText().toString(),note.getText().toString());
+            toast("အကြွေးဝယ်စာရင်း သိမ်းပြီးပါပြီ");
+            supplierMenu(id,name);
+        });
+        button("မလုပ်တော့ပါ", () -> supplierMenu(id,name));
+    }
+
+    void showPayment(long id, String name) {
+        screen("Supplier ငွေရှင်း");
+        info("Supplier: " + name);
+        info("လက်ရှိကျန်ငွေ: " + money(db.balance(id)));
+        EditText amt = field("ပေးချေငွေ (Ks)");
+        EditText note = field("ငွေလွှဲနံပါတ် / မှတ်ချက်");
+        TextView methodLabel = label("ငွေပေးချေမှုနည်းလမ်း",15,true); root.addView(methodLabel);
+        Spinner method = new Spinner(this);
+        String[] methods = {"Cash","KPay","WavePay","Bank Transfer","Other"};
+        method.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, methods));
+        root.addView(method);
+        button("Auto FIFO ဖြင့် ငွေရှင်းမည်", () -> {
+            double v = number(amt.getText().toString());
+            if (v <= 0) { toast("ငွေပမာဏထည့်ပါ"); return; }
+            if (v > db.balance(id) + 0.001) { toast("ကျန်ငွေထက် ပိုမိုပေးချေ၍မရပါ"); return; }
+            db.payFIFO(id,v,method.getSelectedItem().toString(),note.getText().toString());
+            toast("FIFO အလိုအလျောက် ခွဲဝေပြီးပါပြီ");
+            supplierMenu(id,name);
+        });
+        button("Manual Invoice Allocation", () -> {
+            double v = number(amt.getText().toString());
+            if (v <= 0) { toast("ငွေပမာဏထည့်ပါ"); return; }
+            if (v > db.balance(id) + 0.001) { toast("ကျန်ငွေထက် ပိုမိုပေးချေ၍မရပါ"); return; }
+            showManualAllocation(id,name,v,method.getSelectedItem().toString(),note.getText().toString());
+        });
+        button("နောက်သို့", () -> supplierMenu(id,name));
+    }
+
+    void showManualAllocation(long sid, String name, double payment, String method, String note) {
+        screen("Manual Payment Allocation");
+        info("ပေးချေငွေ: " + money(payment));
+        Cursor c = db.openBills(sid);
+        ArrayList<Long> ids = new ArrayList<>();
+        ArrayList<Double> due = new ArrayList<>();
+        ArrayList<EditText> inputs = new ArrayList<>();
+        while (c.moveToNext()) {
+            long bid = c.getLong(0); double outstanding = c.getDouble(3);
+            ids.add(bid); due.add(outstanding);
+            info("Invoice " + c.getString(1) + " | " + c.getString(2) + " | ကျန် " + money(outstanding));
+            EditText e = field("ဒီ Invoice အတွက် ခွဲပေးမည့်ငွေ");
+            e.setInputType(8194);
+            inputs.add(e);
+        }
+        c.close();
+        if (ids.size()==0) { info("ခွဲဝေစရာ အကြွေး Invoice မရှိပါ"); button("နောက်သို့",()->showPayment(sid,name)); return; }
+        button("Manual ခွဲဝေမှု သိမ်းရန်", () -> {
+            double sum=0; double[] alloc=new double[ids.size()];
+            for(int i=0;i<inputs.size();i++){
+                alloc[i]=number(inputs.get(i).getText().toString());
+                if(alloc[i]<0 || alloc[i]>due.get(i)+0.001){toast("Invoice ကျန်ငွေထက် မကျော်ရပါ");return;}
+                sum+=alloc[i];
+            }
+            if(Math.abs(sum-payment)>0.01){toast("ခွဲဝေငွေစုစုပေါင်းသည် ပေးချေငွေနှင့် တူရပါမည်");return;}
+            db.payManual(sid,payment,method,note,ids,alloc);
+            toast("Manual Allocation သိမ်းပြီးပါပြီ");
+            supplierMenu(sid,name);
+        });
+        button("နောက်သို့",()->showPayment(sid,name));
+    }
+
+    void chooseLedger() {
+        screen("Ledger ကြည့်ရန် Supplier ရွေးပါ");
+        Cursor c=db.suppliers();
+        while(c.moveToNext()){long id=c.getLong(0);String n=c.getString(1);button(n+" | "+money(c.getDouble(4)),()->showLedger(id,n));}
+        c.close(); button("ပင်မစာမျက်နှာ",()->showHome());
+    }
+
+    void showLedger(long id, String name) {
+        screen("Supplier Ledger");
+        info(name);
+        info("လက်ကျန်အကြွေး: " + money(db.balance(id)));
+        Cursor c=db.ledger(id);
+        while(c.moveToNext()){
+            String kind=c.getString(1), date=c.getString(2), ref=c.getString(3), memo=c.getString(4);
+            double amount=c.getDouble(5);
+            String title=kind.equals("PURCHASE")?"အကြွေးဝယ် +":"ငွေရှင်း -";
+            root.addView(label(date+" | "+title+" "+money(amount)+"\n"+(ref==null?"":ref)+" "+(memo==null?"":memo),15,false));
+        }
+        c.close();
+        button("ပင်မစာမျက်နှာ",()->showHome());
+    }
+
+    void showReports() {
+        screen("လချုပ် / နှစ်ချုပ် Report");
+        reportBlock("ယခုလ",monthStart());
+        reportBlock("ယခုနှစ်",yearStart());
+        button("ပင်မစာမျက်နှာ",()->showHome());
+    }
+
+    void reportBlock(String title,String start) {
+        double purchases=db.sumKind("PURCHASE",start);
+        double payments=db.sumKind("PAYMENT",start);
+        root.addView(label(title,19,true));
+        info("အကြွေးဝယ်စုစုပေါင်း: "+money(purchases));
+        info("ငွေရှင်းစုစုပေါင်း: "+money(payments));
+        info("အသားတင်တိုးလာသော အကြွေး: "+money(purchases-payments));
+        Cursor c=db.supplierSummary(start);
+        while(c.moveToNext()) info(c.getString(0)+" | ဝယ် "+money(c.getDouble(1))+" | ရှင်း "+money(c.getDouble(2)));
+        c.close();
+    }
+
+    void showHistory() {
+        screen("အရောင်းအဝယ် မှတ်တမ်း");
+        Cursor c=db.allEntries();
+        while(c.moveToNext()){
+            String n=c.getString(0), k=c.getString(1), date=c.getString(2), ref=c.getString(3);
+            root.addView(label(date+" | "+n+" | "+(k.equals("PURCHASE")?"အကြွေးဝယ်":"ငွေရှင်း")+" "+money(c.getDouble(4))+"\n"+(ref==null?"":ref),15,false));
+        }
+        c.close(); button("ပင်မစာမျက်နှာ",()->showHome());
+    }
+
+    double number(String s) {
+        try { return Double.parseDouble(s.replace(",","").trim()); } catch(Exception e) { return -1; }
+    }
+    void toast(String s) { Toast.makeText(this,s,Toast.LENGTH_LONG).show(); }
+
+    class DB extends SQLiteOpenHelper {
+        DB(Context c){super(c,"supplier_ledger.db",null,2);}
+        public void onCreate(SQLiteDatabase d){
+            d.execSQL("CREATE TABLE suppliers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT,address TEXT,balance REAL DEFAULT 0)");
+            d.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT,sid INTEGER,kind TEXT,amount REAL,date TEXT,note TEXT,method TEXT,invoice_id INTEGER)");
+            d.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT,sid INTEGER,invoice TEXT,date TEXT,total REAL,paid REAL DEFAULT 0,note TEXT)");
+            d.execSQL("CREATE TABLE allocations(id INTEGER PRIMARY KEY AUTOINCREMENT,payment_entry_id INTEGER,bill_id INTEGER,amount REAL)");
+        }
+        public void onUpgrade(SQLiteDatabase d,int old,int now){
+            if(old<2){
+                try{d.execSQL("ALTER TABLE suppliers ADD COLUMN address TEXT");}catch(Exception ignored){}
+                try{d.execSQL("ALTER TABLE entries ADD COLUMN method TEXT");}catch(Exception ignored){}
+                try{d.execSQL("ALTER TABLE entries ADD COLUMN invoice_id INTEGER");}catch(Exception ignored){}
+                d.execSQL("CREATE TABLE IF NOT EXISTS bills(id INTEGER PRIMARY KEY AUTOINCREMENT,sid INTEGER,invoice TEXT,date TEXT,total REAL,paid REAL DEFAULT 0,note TEXT)");
+                d.execSQL("CREATE TABLE IF NOT EXISTS allocations(id INTEGER PRIMARY KEY AUTOINCREMENT,payment_entry_id INTEGER,bill_id INTEGER,amount REAL)");
+                Cursor c=d.rawQuery("SELECT id,sid,amount,date,note FROM entries WHERE kind='PURCHASE' AND id NOT IN (SELECT invoice_id FROM bills WHERE invoice_id IS NOT NULL)",null);
+                while(c.moveToNext()){
+                    ContentValues v=new ContentValues();v.put("sid",c.getLong(1));v.put("invoice","OLD-"+c.getLong(0));v.put("date",c.getString(3));v.put("total",c.getDouble(2));v.put("paid",0);v.put("note",c.getString(4));d.insert("bills",null,v);
+                } c.close();
+            }
+        }
+        Cursor suppliers(){return getReadableDatabase().rawQuery("SELECT id,name,phone,address,balance FROM suppliers ORDER BY name",null);}
+        void addSupplier(String n,String p,String a){ContentValues v=new ContentValues();v.put("name",n);v.put("phone",p);v.put("address",a);getWritableDatabase().insert("suppliers",null,v);}
+        void updateSupplier(long id,String n,String p,String a){ContentValues v=new ContentValues();v.put("name",n);v.put("phone",p);v.put("address",a);getWritableDatabase().update("suppliers",v,"id=?",new String[]{""+id});}
+        double balance(long id){Cursor c=getReadableDatabase().rawQuery("SELECT balance FROM suppliers WHERE id=?",new String[]{""+id});double x=0;if(c.moveToFirst())x=c.getDouble(0);c.close();return x;}
+        double totalBalance(){Cursor c=getReadableDatabase().rawQuery("SELECT COALESCE(SUM(balance),0) FROM suppliers",null);c.moveToFirst();double x=c.getDouble(0);c.close();return x;}
+        void purchase(long sid,double amount,String invoice,String note){
+            SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+            try{
+                ContentValues e=new ContentValues();e.put("sid",sid);e.put("kind","PURCHASE");e.put("amount",amount);e.put("date",today());e.put("note",note);e.put("method","");long eid=d.insert("entries",null,e);
+                ContentValues b=new ContentValues();b.put("sid",sid);b.put("invoice",invoice.trim().isEmpty()?"INV-"+eid:invoice.trim());b.put("date",today());b.put("total",amount);b.put("paid",0);b.put("note",note);long bid=d.insert("bills",null,b);
+                ContentValues u=new ContentValues();u.put("invoice_id",bid);d.update("entries",u,"id=?",new String[]{""+eid});
+                d.execSQL("UPDATE suppliers SET balance=balance+? WHERE id=?",new Object[]{amount,sid});
+                d.setTransactionSuccessful();
+            }finally{d.endTransaction();}
+        }
+        Cursor openBills(long sid){return getReadableDatabase().rawQuery("SELECT id,invoice,date,(total-paid) FROM bills WHERE sid=? AND total-paid>0.009 ORDER BY date,id",new String[]{""+sid});}
+        void payFIFO(long sid,double amount,String method,String note){
+            SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+            try{
+                ContentValues e=new ContentValues();e.put("sid",sid);e.put("kind","PAYMENT");e.put("amount",amount);e.put("date",today());e.put("note",note);e.put("method",method);long eid=d.insert("entries",null,e);
+                double left=amount;
+                Cursor c=d.rawQuery("SELECT id,total,paid FROM bills WHERE sid=? AND total-paid>0.009 ORDER BY date,id",new String[]{""+sid});
+                while(c.moveToNext()&&left>0.009){
+                    long bid=c.getLong(0);double due=c.getDouble(1)-c.getDouble(2);double part=Math.min(left,due);
+                    addAllocation(d,eid,bid,part);left-=part;
+                }c.close();
+                d.execSQL("UPDATE suppliers SET balance=balance-? WHERE id=?",new Object[]{amount,sid});
+                d.setTransactionSuccessful();
+            }finally{d.endTransaction();}
+        }
+        void payManual(long sid,double amount,String method,String note,ArrayList<Long> ids,double[] parts){
+            SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+            try{
+                ContentValues e=new ContentValues();e.put("sid",sid);e.put("kind","PAYMENT");e.put("amount",amount);e.put("date",today());e.put("note",note);e.put("method",method);long eid=d.insert("entries",null,e);
+                for(int i=0;i<ids.size();i++)if(parts[i]>0.009)addAllocation(d,eid,ids.get(i),parts[i]);
+                d.execSQL("UPDATE suppliers SET balance=balance-? WHERE id=?",new Object[]{amount,sid});
+                d.setTransactionSuccessful();
+            }finally{d.endTransaction();}
+        }
+        void addAllocation(SQLiteDatabase d,long eid,long bid,double part){
+            ContentValues a=new ContentValues();a.put("payment_entry_id",eid);a.put("bill_id",bid);a.put("amount",part);d.insert("allocations",null,a);
+            d.execSQL("UPDATE bills SET paid=paid+? WHERE id=?",new Object[]{part,bid});
+        }
+        Cursor ledger(long sid){return getReadableDatabase().rawQuery("SELECT s.name,e.kind,e.date,COALESCE(b.invoice,''),e.note,e.amount FROM entries e JOIN suppliers s ON s.id=e.sid LEFT JOIN bills b ON b.id=e.invoice_id WHERE e.sid=? ORDER BY e.id DESC",new String[]{""+sid});}
+        Cursor allEntries(){return getReadableDatabase().rawQuery("SELECT s.name,e.kind,e.date,COALESCE(b.invoice,e.method),e.amount FROM entries e JOIN suppliers s ON s.id=e.sid LEFT JOIN bills b ON b.id=e.invoice_id ORDER BY e.id DESC",null);}
+        double sumKind(String kind,String start){Cursor c=getReadableDatabase().rawQuery("SELECT COALESCE(SUM(amount),0) FROM entries WHERE kind=? AND date>=?",new String[]{kind,start});c.moveToFirst();double x=c.getDouble(0);c.close();return x;}
+        Cursor supplierSummary(String start){return getReadableDatabase().rawQuery("SELECT s.name,COALESCE(SUM(CASE WHEN e.kind='PURCHASE' THEN e.amount ELSE 0 END),0),COALESCE(SUM(CASE WHEN e.kind='PAYMENT' THEN e.amount ELSE 0 END),0) FROM suppliers s LEFT JOIN entries e ON e.sid=s.id AND e.date>=? GROUP BY s.id ORDER BY s.name",new String[]{start});}
+    }
 }
